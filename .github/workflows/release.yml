@@ -1,0 +1,44 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Build release binary
+        run: |
+          docker build --target builder -t support-telegram-bot-builder .
+          container_id="$(docker create support-telegram-bot-builder)"
+          docker cp "$container_id:/src/build/support_bot" ./support_bot
+          docker rm "$container_id"
+          chmod +x support_bot
+
+      - name: Package release
+        run: |
+          package="support-telegram-bot-${GITHUB_REF_NAME}-linux-amd64"
+          mkdir "$package"
+          cp support_bot README.md CHANGELOG.md .env.example docker-compose.yml "$package/"
+          tar -czf "${package}.tar.gz" "$package"
+          sha256sum "${package}.tar.gz" > "${package}.tar.gz.sha256"
+
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" \
+            support-telegram-bot-*.tar.gz \
+            support-telegram-bot-*.tar.gz.sha256 \
+            --title "$GITHUB_REF_NAME" \
+            --generate-notes \
+            --verify-tag

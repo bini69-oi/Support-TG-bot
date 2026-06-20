@@ -5,18 +5,9 @@
 #include <sstream>
 #include <stdexcept>
 #include <thread>
-#include <unordered_map>
 
 namespace support_bot {
 namespace {
-
-const std::unordered_map<std::string, std::string> kCategories{
-    {"connection", "Проблема с подключением"},
-    {"speed", "Низкая скорость"},
-    {"payment", "Оплата и подписка"},
-    {"setup", "Настройка устройства"},
-    {"other", "Другой вопрос"},
-};
 
 [[nodiscard]] std::int64_t message_id_of(const nlohmann::json& message) {
     return message.at("message_id").get<std::int64_t>();
@@ -120,30 +111,7 @@ void SupportBot::handle_callback_query(const nlohmann::json& callback) {
         return;
     }
 
-    constexpr std::string_view prefix{"category:"};
-    if (!data.starts_with(prefix)) {
-        telegram_.answer_callback_query(callback_id, "Неизвестное действие");
-        return;
-    }
-    const std::string key = data.substr(prefix.size());
-    const auto category = kCategories.find(key);
-    if (category == kCategories.end()) {
-        telegram_.answer_callback_query(callback_id, "Неизвестная категория");
-        return;
-    }
-
-    const auto& user = callback.at("from");
-    const auto user_id = user.at("id").get<std::int64_t>();
-    if (database_.find_open_ticket_by_user(user_id).has_value()) {
-        telegram_.answer_callback_query(callback_id, "У вас уже есть открытое обращение");
-        return;
-    }
-
-    database_.save_pending_category(user_id, category->second);
-    telegram_.answer_callback_query(callback_id);
-    static_cast<void>(telegram_.send_message(
-        callback.at("message").at("chat").at("id").get<std::int64_t>(),
-        "Опишите проблему одним сообщением. Можно приложить фото, видео или документ."));
+    telegram_.answer_callback_query(callback_id, "Неизвестное действие");
 }
 
 void SupportBot::handle_message(const nlohmann::json& message) {
@@ -167,18 +135,15 @@ void SupportBot::handle_user_message(const nlohmann::json& message) {
     const std::string command = command_from(message);
 
     if (command == "/start" || command == "/help") {
-        show_main_menu(chat_id);
+        show_welcome(
+            chat_id,
+            database_.find_open_ticket_by_user(user_id).has_value());
         return;
     }
     if (command == "/new") {
-        if (database_.find_open_ticket_by_user(user_id).has_value()) {
-            static_cast<void>(telegram_.send_message(
-                chat_id,
-                "У вас уже есть открытое обращение. Отправьте сообщение — "
-                "оно будет добавлено к нему."));
-        } else {
-            show_categories(chat_id);
-        }
+        show_welcome(
+            chat_id,
+            database_.find_open_ticket_by_user(user_id).has_value());
         return;
     }
     if (command == "/close") {
@@ -205,13 +170,7 @@ void SupportBot::handle_user_message(const nlohmann::json& message) {
         return;
     }
 
-    if (const auto category = database_.take_pending_category(user_id);
-        category.has_value()) {
-        start_ticket_from_message(message, *category);
-        return;
-    }
-
-    show_main_menu(chat_id);
+    start_ticket_from_message(message, "Техническая поддержка");
 }
 
 void SupportBot::handle_support_message(const nlohmann::json& message) {
@@ -278,33 +237,18 @@ void SupportBot::handle_support_message(const nlohmann::json& message) {
     }
 }
 
-void SupportBot::show_main_menu(std::int64_t chat_id) {
-    const nlohmann::json keyboard{
-        {"inline_keyboard",
-         {{{{"text", "🆕 Создать обращение"}, {"callback_data", "category:other"}}},
-          {{{"text", "🔌 Не подключается"}, {"callback_data", "category:connection"}},
-           {{"text", "🐢 Низкая скорость"}, {"callback_data", "category:speed"}}},
-          {{{"text", "💳 Оплата"}, {"callback_data", "category:payment"}},
-           {{"text", "⚙️ Настройка"}, {"callback_data", "category:setup"}}}}},
-    };
+void SupportBot::show_welcome(std::int64_t chat_id, bool dialog_is_open) {
+    const std::string status = dialog_is_open
+                                   ? "\n\n🟢 Ваш диалог с поддержкой уже открыт."
+                                   : "\n\n🟢 Диалог с поддержкой готов.";
     static_cast<void>(telegram_.send_message(
         chat_id,
-        "<b>Техническая поддержка</b>\n\n"
-        "Выберите тему обращения. Оператор ответит прямо в этом чате.\n\n"
-        "Команды:\n/new — новое обращение\n/close — закрыть обращение",
-        keyboard));
-}
-
-void SupportBot::show_categories(std::int64_t chat_id) {
-    const nlohmann::json keyboard{
-        {"inline_keyboard",
-         {{{{"text", "🔌 Подключение"}, {"callback_data", "category:connection"}}},
-          {{{"text", "🐢 Скорость"}, {"callback_data", "category:speed"}}},
-          {{{"text", "💳 Оплата"}, {"callback_data", "category:payment"}}},
-          {{{"text", "⚙️ Настройка"}, {"callback_data", "category:setup"}}},
-          {{{"text", "💬 Другое"}, {"callback_data", "category:other"}}}}},
-    };
-    static_cast<void>(telegram_.send_message(chat_id, "Выберите категорию:", keyboard));
+        "👋 <b>Добро пожаловать в техническую поддержку!</b>\n\n"
+        "Опишите свой вопрос и отправьте его обычным сообщением. "
+        "Можно прикреплять фотографии, видео, документы, голосовые сообщения "
+        "и другие файлы.\n\n"
+        "Оператор ответит вам прямо в этом чате." +
+            status));
 }
 
 void SupportBot::start_ticket_from_message(
@@ -349,8 +293,7 @@ void SupportBot::start_ticket_from_message(
 
     static_cast<void>(telegram_.send_message(
         chat_id,
-        "✅ Обращение <b>#" + std::to_string(ticket_id) +
-            "</b> создано. Оператор ответит здесь."));
+        "✅ Сообщение передано оператору. Ответ придёт прямо в этот чат."));
 }
 
 void SupportBot::append_user_message(

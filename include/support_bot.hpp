@@ -31,8 +31,7 @@ private:
     void handle_user_message(const nlohmann::json& message);
     void handle_support_message(const nlohmann::json& message);
 
-    void show_main_menu(std::int64_t chat_id);
-    void show_categories(std::int64_t chat_id);
+    void show_welcome(std::int64_t chat_id, bool dialog_is_open);
     void start_ticket_from_message(
         const nlohmann::json& message,
         const std::string& category);
