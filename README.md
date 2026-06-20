@@ -1,339 +1,248 @@
-# Support Bot
+<div align="center">
 
-> Telegram-бот технической поддержки на C++20 с живым диалогом между
-> пользователем и оператором.
+# 🛟 Support Telegram Bot
 
-Пользователь пишет боту обычные сообщения, а оператор получает их в личном
-чате, группе или отдельном топике Telegram. Ответы, фотографии, видео,
-документы и голосовые сообщения передаются в обе стороны.
+**A lightweight Telegram support desk with direct communication between users and operators.**
 
-## Возможности
+[![Release](https://img.shields.io/github/v/release/bini69-oi/Support-Telegram-Bot)](https://github.com/bini69-oi/Support-Telegram-Bot/releases)
+[![CI](https://github.com/bini69-oi/Support-Telegram-Bot/actions/workflows/ci.yml/badge.svg)](https://github.com/bini69-oi/Support-Telegram-Bot/actions/workflows/ci.yml)
+[![C++20](https://img.shields.io/badge/C%2B%2B-20-blue.svg)](https://isocpp.org/)
+[![Docker](https://img.shields.io/badge/Docker-ready-2496ED.svg)](https://www.docker.com/)
 
-| Возможность | Описание |
-|---|---|
-| Простой вход | После `/start` пользователь сразу может написать оператору |
-| Живой диалог | Все следующие сообщения продолжают открытое обращение |
-| Вложения | Поддерживаются фото, видео, документы, голосовые и другие Telegram-сообщения |
-| Удобство оператора | Карточка пользователя и кнопки «Ответить» и «Закрыть» |
-| Гибкий маршрут | Личные сообщения оператора, обычная группа или конкретный топик |
-| Надёжное хранение | Обращения и состояния ответов сохраняются в SQLite |
-| Прокси | HTTP, HTTPS, SOCKS4 и SOCKS5 для Telegram API |
-| Развёртывание | Интерактивное меню, Docker Compose или локальная сборка |
+**🇬🇧 English** | [🇷🇺 Русский](README-RU.md)
 
-## Как это работает
+</div>
+
+> [!CAUTION]
+> The bot token, proxy credentials, and `.env` contents are secrets. Never
+> publish them in Issues, logs, screenshots, or commits. If a token is leaked,
+> revoke it immediately through `@BotFather`.
+
+Support Telegram Bot forwards user messages to an operator's private chat,
+group, or forum topic. The operator replies through the bot, while tickets and
+reply state are stored in SQLite.
+
+<details>
+<summary>💬 How the conversation works</summary>
 
 ```text
-Пользователь                     Support Bot                     Оператор
-     │                               │                               │
-     ├── /start ────────────────────►│                               │
-     │◄── Приветствие ───────────────┤                               │
-     │                               │                               │
-     ├── Текст / фото / файл ───────►├── Карточка + сообщение ──────►│
-     │                               │                               │
-     │                               │◄── «Ответить» + сообщение ────┤
-     │◄── Ответ оператора ───────────┤                               │
-     │                               │                               │
+User                            Support Bot                     Operator
+ │                                  │                              │
+ ├── Text / photo / document ──────►├── Ticket + message ─────────►│
+ │                                  │                              │
+ │                                  │◄── Reply + message ──────────┤
+ │◄── Operator response ────────────┤                              │
 ```
 
-Первое сообщение пользователя автоматически создаёт обращение. Категории,
-анкеты и дополнительные формы отсутствуют. Диалог продолжается, пока
-пользователь или оператор не закроет его.
+The first user message creates a ticket automatically. Further messages are
+added to the same ticket until the user or operator closes it.
 
-## Быстрый запуск
+</details>
 
-### Требования
+## Features
 
-- Linux-сервер;
-- Docker и Docker Compose;
-- Telegram-бот, созданный через
-  [@BotFather](https://t.me/BotFather);
-- ID оператора, группы или топика.
+- direct user-to-operator conversation without questionnaires;
+- text, photos, videos, documents, voice messages, and other Telegram content;
+- delivery to an operator's private chat, group, or specific forum topic;
+- user card with name, username, Telegram ID, language, and profile link;
+- **Reply** and **Close** buttons for operators;
+- persistent ticket and reply state in SQLite;
+- HTTP(S), SOCKS4, and SOCKS5 proxy support;
+- interactive configuration menu;
+- Docker Compose and native C++20 builds;
+- automated CI checks and GitHub Releases.
 
-### 1. Скачайте проект
+## Installation
+
+### Requirements
+
+- Linux server;
+- Docker and Docker Compose;
+- a Telegram bot created through [@BotFather](https://t.me/BotFather);
+- the Telegram ID of an operator, group, or forum topic.
+
+Clone the repository:
 
 ```bash
 git clone https://github.com/bini69-oi/Support-Telegram-Bot.git
 cd Support-Telegram-Bot
 ```
 
-### 2. Запустите меню настройки
+Run the interactive setup:
 
 ```bash
 ./setup.sh
 ```
 
-Меню позволяет:
+The menu lets you configure the bot token, support destination, Telegram
+proxy, polling timeout, connection test, startup, logs, and shutdown.
 
-1. ввести токен Telegram-бота;
-2. выбрать личку, группу или топик поддержки;
-3. настроить прокси;
-4. проверить подключение тестовым сообщением;
-5. собрать и запустить контейнер;
-6. посмотреть логи или остановить бота.
+## Support destination
 
-Конфигурация сохраняется в `.env` с правами доступа `600`. Токен в меню
-показывается только частично.
-
-### 3. Проверьте Telegram
-
-В меню выберите:
-
-```text
-5. Проверить Telegram и отправить тест
-```
-
-Если сообщение пришло оператору или в нужный топик, конфигурация готова.
-
-### 4. Запустите бота
-
-В меню выберите:
-
-```text
-6. Собрать и запустить бота
-```
-
-## Настройка маршрута поддержки
-
-Бот поддерживает три варианта.
-
-### Личные сообщения оператора
+<details>
+<summary>👤 Operator private chat</summary>
 
 ```dotenv
 SUPPORT_CHAT_ID=123456789
 SUPPORT_TOPIC_ID=0
 ```
 
-Оператор должен предварительно открыть бота и нажать `/start`. Telegram не
-разрешает боту первым начинать личный диалог.
+The operator must open the bot and press `/start` first. Telegram does not
+allow bots to initiate private conversations.
 
-### Обычная группа
+</details>
+
+<details>
+<summary>👥 Telegram group</summary>
 
 ```dotenv
 SUPPORT_CHAT_ID=-1001234567890
 SUPPORT_TOPIC_ID=0
 ```
 
-Добавьте бота в группу и разрешите ему читать и отправлять сообщения.
+Add the bot to the group and grant permission to read and send messages.
 
-### Топик Telegram-группы
+</details>
+
+<details>
+<summary>🧵 Forum topic</summary>
 
 ```dotenv
 SUPPORT_CHAT_ID=-1001234567890
 SUPPORT_TOPIC_ID=42
 ```
 
-`SUPPORT_CHAT_ID` — ID группы, `SUPPORT_TOPIC_ID` — Message Thread ID
-нужного топика.
+Use the group ID as `SUPPORT_CHAT_ID` and the topic's Message Thread ID as
+`SUPPORT_TOPIC_ID`.
 
-## Работа оператора
+</details>
 
-Для каждого обращения бот отправляет:
+## Configuration
 
-- имя пользователя;
-- username, если он указан;
-- Telegram User ID;
-- язык Telegram;
-- ссылку на профиль;
-- сообщение или вложение пользователя;
-- кнопки «Ответить» и «Закрыть».
-
-Чтобы ответить:
-
-1. нажмите «Ответить» под карточкой обращения;
-2. отправьте следующим сообщением текст или вложение;
-3. бот доставит его пользователю.
-
-Выбранное обращение хранится в SQLite, поэтому состояние ответа сохраняется
-после перезапуска процесса.
-
-## Команды
-
-### Пользователь
-
-| Команда | Назначение |
-|---|---|
-| `/start` | Показать приветствие и начать общение |
-| `/help` | Повторно показать приветствие |
-| `/new` | Показать приглашение отправить сообщение |
-| `/close` | Закрыть текущий диалог |
-
-### Оператор
-
-| Действие | Назначение |
-|---|---|
-| `/start` или `/help` | Показать подсказку оператору |
-| `/tickets` | Показать последние 20 открытых обращений |
-| «Ответить» | Выбрать обращение для следующего ответа |
-| «Закрыть» | Закрыть обращение |
-| `/close` ответом на сообщение | Альтернативно закрыть обращение |
-
-## Переменные окружения
-
-| Переменная | Обязательна | Значение |
-|---|---:|---|
-| `BOT_TOKEN` | Да | Токен от `@BotFather` |
-| `SUPPORT_CHAT_ID` | Да | ID оператора или группы |
-| `SUPPORT_TOPIC_ID` | Нет | ID топика; `0` отключает маршрутизацию в топик |
-| `TELEGRAM_PROXY` | Нет | Прокси для всех запросов к Telegram API |
-| `DATABASE_PATH` | Нет | Путь к SQLite, по умолчанию `/app/data/support_bot.sqlite3` в Docker |
-| `POLL_TIMEOUT_SECONDS` | Нет | Long polling timeout от `1` до `50`, по умолчанию `25` |
-
-Пример `.env`:
+The setup menu stores configuration in `.env` with `600` permissions.
 
 ```dotenv
-BOT_TOKEN=123456789:replace_with_real_token
+BOT_TOKEN=123456789:replace_with_botfather_token
 SUPPORT_CHAT_ID=-1001234567890
-SUPPORT_TOPIC_ID=42
+SUPPORT_TOPIC_ID=0
 TELEGRAM_PROXY=
 DATABASE_PATH=/app/data/support_bot.sqlite3
 POLL_TIMEOUT_SECONDS=25
 ```
 
-## Telegram через прокси
+| Variable | Required | Description |
+|---|---:|---|
+| `BOT_TOKEN` | Yes | Token issued by `@BotFather` |
+| `SUPPORT_CHAT_ID` | Yes | Operator or group Telegram ID |
+| `SUPPORT_TOPIC_ID` | No | Forum topic ID; `0` disables topic routing |
+| `TELEGRAM_PROXY` | No | Proxy used for all Telegram API requests |
+| `DATABASE_PATH` | No | SQLite database path |
+| `POLL_TIMEOUT_SECONDS` | No | Long polling timeout from `1` to `50` |
 
-Прокси применяется ко всем запросам бота: получению обновлений, отправке и
-копированию сообщений, а также обработке кнопок.
+## Proxy
 
 ```dotenv
-# HTTP
 TELEGRAM_PROXY=http://host:port
-
-# HTTP с авторизацией
 TELEGRAM_PROXY=http://user:password@host:port
-
-# SOCKS5
 TELEGRAM_PROXY=socks5://host:port
-
-# SOCKS5 с удалённым DNS и авторизацией
 TELEGRAM_PROXY=socks5h://user:password@host:port
 ```
 
-Для SOCKS5 рекомендуется `socks5h://`: адрес `api.telegram.org` тогда
-разрешается через прокси. Для совместимости бот также принимает переменную
-`TG_PROXY`.
+`socks5h://` is recommended for SOCKS5 because DNS resolution is performed
+through the proxy. The legacy `TG_PROXY` variable is also supported.
 
-## Управление через Docker
+## Commands
+
+### User
+
+- `/start` or `/help` — show the welcome message;
+- `/new` — start or continue communication with support;
+- `/close` — close the current ticket.
+
+### Operator
+
+- `/start` or `/help` — show operator instructions;
+- `/tickets` — list up to 20 open tickets;
+- **Reply** — select a ticket for the next message;
+- **Close** — close a ticket;
+- `/close` as a reply — alternative way to close a ticket.
+
+## Docker management
 
 ```bash
-# Собрать и запустить
+# Build and start
 docker compose up -d --build
 
-# Посмотреть последние логи
-docker compose logs --tail=100 support-bot
+# Follow logs
+docker compose logs -f --tail=100 support-bot
 
-# Следить за логами
-docker compose logs -f support-bot
-
-# Перезапустить
+# Restart
 docker compose restart support-bot
 
-# Остановить
+# Stop
 docker compose down
 ```
 
-SQLite хранится в каталоге `data/`, подключённом к контейнеру как постоянный
-том. Перезапуск или пересборка контейнера не удаляет обращения.
+SQLite data is stored in the local `data/` directory and survives container
+rebuilds.
 
-## Локальная сборка
+## Native build
 
-Необходимы:
-
-- CMake 3.20 или новее;
-- компилятор с поддержкой C++20;
-- libcurl;
-- SQLite3;
-- nlohmann-json.
+Required packages: CMake 3.20+, a C++20 compiler, libcurl, SQLite3, and
+nlohmann-json.
 
 ```bash
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build --parallel
 ```
 
-Запуск:
+<details>
+<summary>🛠 Troubleshooting</summary>
 
-```bash
-BOT_TOKEN="..." \
-SUPPORT_CHAT_ID="-1001234567890" \
-SUPPORT_TOPIC_ID="42" \
-DATABASE_PATH="./data/support_bot.sqlite3" \
-./build/support_bot
-```
+### The bot does not respond
 
-## Решение проблем
+- validate the token through option 5 in `setup.sh`;
+- check that the container is running;
+- inspect `docker compose logs -f support-bot`;
+- configure `TELEGRAM_PROXY` if Telegram is unavailable directly.
 
-### Бот не отвечает пользователю
+### Messages do not reach the group or topic
 
-- проверьте токен через пункт 5 в `setup.sh`;
-- убедитесь, что контейнер запущен;
-- посмотрите `docker compose logs -f support-bot`;
-- при блокировке Telegram настройте `TELEGRAM_PROXY`.
+- verify `SUPPORT_CHAT_ID` and `SUPPORT_TOPIC_ID`;
+- ensure the bot is a member of the group;
+- grant the bot permission to send messages;
+- ensure that the selected topic is open.
 
-### Сообщения не приходят в группу
+### The bot cannot contact the operator privately
 
-- проверьте `SUPPORT_CHAT_ID`;
-- убедитесь, что бот добавлен в группу;
-- выдайте боту право отправлять сообщения;
-- проверьте настройки Privacy Mode через `@BotFather`.
+The operator must open the bot and press `/start` at least once.
 
-### Сообщения не приходят в топик
+</details>
 
-- проверьте одновременно `SUPPORT_CHAT_ID` и `SUPPORT_TOPIC_ID`;
-- убедитесь, что топик не закрыт;
-- разрешите боту отправлять сообщения в группе.
-
-### Бот не может написать оператору в личку
-
-Оператор должен открыть бота и хотя бы один раз нажать `/start`.
-
-### Прокси не работает
-
-Используйте полный URL со схемой:
-
-```dotenv
-TELEGRAM_PROXY=socks5h://host:port
-```
-
-Проверьте доступность прокси, логин, пароль и открытый порт.
-
-## Структура проекта
+## Project files
 
 ```text
-Support Bot/
-├── include/              C++ заголовочные файлы
-├── src/                  исходный код
-├── data/                 база SQLite, создаётся при запуске
-├── CMakeLists.txt        конфигурация сборки
-├── Dockerfile            образ приложения
-├── docker-compose.yml    запуск контейнера
-├── setup.sh              интерактивное меню настройки
-├── .env.example          пример конфигурации
-└── README.md             документация
+Support-Telegram-Bot/
+├── .github/             CI, releases, and Issue templates
+├── include/             C++ headers
+├── src/                 C++ sources
+├── data/                persistent SQLite data
+├── Dockerfile
+├── docker-compose.yml
+├── setup.sh             interactive setup
+├── README.md            English documentation
+└── README-RU.md         Russian documentation
 ```
 
-## Безопасность
+## Development
 
-- не публикуйте `.env` и токен бота;
-- ограничьте доступ к серверу и группе операторов;
-- используйте прокси с авторизацией при работе через публичную сеть;
-- регулярно создавайте резервную копию каталога `data/`;
-- при утечке токена немедленно перевыпустите его через `@BotFather`.
+- [Changelog](CHANGELOG.md)
+- [Contributing guide](CONTRIBUTING.md)
+- [Security policy](SECURITY.md)
+- [Releases](https://github.com/bini69-oi/Support-Telegram-Bot/releases)
 
-Об обнаруженных уязвимостях сообщайте по инструкции из
-[SECURITY.md](SECURITY.md). Не публикуйте токены и другие секреты в Issues.
+<div align="center">
 
-## Разработка и релизы
+Built with **C++20**, **libcurl**, **SQLite3**, and **nlohmann/json**.
 
-Проверки сборки автоматически запускаются в GitHub Actions для каждого
-push и pull request.
-
-История версий находится в [CHANGELOG.md](CHANGELOG.md). Стабильные сборки
-и исходные архивы доступны на странице
-[Releases](https://github.com/bini69-oi/Support-Telegram-Bot/releases).
-
-Правила участия в разработке описаны в
-[CONTRIBUTING.md](CONTRIBUTING.md).
-
----
-
-Проект написан на **C++20** и использует **libcurl**, **SQLite3** и
-**nlohmann/json**.
+</div>

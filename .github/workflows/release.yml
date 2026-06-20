@@ -28,7 +28,8 @@ jobs:
         run: |
           package="support-telegram-bot-${GITHUB_REF_NAME}-linux-amd64"
           mkdir "$package"
-          cp support_bot README.md CHANGELOG.md .env.example docker-compose.yml "$package/"
+          cp support_bot README.md README-RU.md CHANGELOG.md .env.example \
+            docker-compose.yml "$package/"
           tar -czf "${package}.tar.gz" "$package"
           sha256sum "${package}.tar.gz" > "${package}.tar.gz.sha256"
 
