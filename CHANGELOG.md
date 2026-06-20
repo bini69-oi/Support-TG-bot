@@ -5,7 +5,7 @@
 Формат основан на [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/),
 версии следуют [Semantic Versioning](https://semver.org/lang/ru/).
 
-## [1.0.0] — 2026-06-20
+## [1.1.0] — 2026-06-20
 
 ### Добавлено
 
@@ -22,4 +22,11 @@
 - автоматическая проверка сборки в GitHub Actions;
 - автоматическое создание GitHub Release по тегам `v*`.
 
+## [1.0.0] — 2026-06-20
+
+### Добавлено
+
+- первая опубликованная версия Telegram-бота поддержки.
+
+[1.1.0]: https://github.com/bini69-oi/Support-Telegram-Bot/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/bini69-oi/Support-Telegram-Bot/releases/tag/v1.0.0
