@@ -1,14 +1,16 @@
 #include "database.hpp"
 
 #include <filesystem>
-#include <memory>
 #include <stdexcept>
-#include <utility>
 
 #include <sqlite3.h>
 
 namespace support_bot {
 namespace {
+
+// Pending operator replies are forgotten after this long so a never-sent reply
+// cannot silently hijack an unrelated message much later.
+constexpr const char* kPendingReplyTtl = "datetime('now', '-30 minutes')";
 
 class Statement {
 public:
@@ -59,6 +61,13 @@ void bind_text(sqlite3* db, sqlite3_stmt* statement, int index, const std::strin
                               reinterpret_cast<const char*>(value);
 }
 
+[[nodiscard]] int count_query(sqlite3* db, const char* sql) {
+    Statement statement{db, sql};
+    return sqlite3_step(statement.get()) == SQLITE_ROW
+               ? sqlite3_column_int(statement.get(), 0)
+               : 0;
+}
+
 [[nodiscard]] Ticket read_ticket(sqlite3_stmt* statement) {
     return Ticket{
         .id = sqlite3_column_int64(statement, 0),
@@ -98,6 +107,9 @@ Database::Database(const std::string& path) {
 
 Database::~Database() {
     if (db_ != nullptr) {
+        // Fold the WAL back into the main file so the sidecar files do not grow
+        // without bound across restarts of a long-running single-connection bot.
+        sqlite3_exec(db_, "PRAGMA wal_checkpoint(TRUNCATE);", nullptr, nullptr, nullptr);
         sqlite3_close(db_);
     }
 }
@@ -123,8 +135,7 @@ void Database::initialize() {
             full_name TEXT NOT NULL,
             category TEXT NOT NULL,
             status TEXT NOT NULL DEFAULT 'open' CHECK(status IN ('open', 'closed')),
-            created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-            updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+            created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
         );
 
         CREATE INDEX IF NOT EXISTS idx_tickets_user_status
@@ -206,18 +217,24 @@ std::optional<std::int64_t> Database::take_pending_operator_reply(
     std::int64_t operator_user_id) {
     execute("BEGIN IMMEDIATE;");
     try {
-        Statement select{
-            db_,
-            "SELECT ticket_id FROM pending_operator_replies "
-            "WHERE operator_user_id = ?"};
+        const std::string select_sql =
+            std::string{"SELECT ticket_id, (created_at > "} + kPendingReplyTtl +
+            ") FROM pending_operator_replies WHERE operator_user_id = ?";
+        Statement select{db_, select_sql.c_str()};
         bind_int64(db_, select.get(), 1, operator_user_id);
 
         std::optional<std::int64_t> ticket_id;
+        bool had_row = false;
         if (sqlite3_step(select.get()) == SQLITE_ROW) {
-            ticket_id = sqlite3_column_int64(select.get(), 0);
+            had_row = true;
+            const bool fresh = sqlite3_column_int(select.get(), 1) != 0;
+            if (fresh) {
+                ticket_id = sqlite3_column_int64(select.get(), 0);
+            }
         }
 
-        if (ticket_id.has_value()) {
+        if (had_row) {
+            // Consume the row regardless of freshness so stale state is purged.
             Statement remove{
                 db_,
                 "DELETE FROM pending_operator_replies WHERE operator_user_id = ?"};
@@ -230,6 +247,14 @@ std::optional<std::int64_t> Database::take_pending_operator_reply(
         execute("ROLLBACK;");
         throw;
     }
+}
+
+bool Database::clear_pending_operator_reply(std::int64_t operator_user_id) {
+    Statement statement{
+        db_, "DELETE FROM pending_operator_replies WHERE operator_user_id = ?"};
+    bind_int64(db_, statement.get(), 1, operator_user_id);
+    check_result(db_, sqlite3_step(statement.get()));
+    return sqlite3_changes(db_) > 0;
 }
 
 std::int64_t Database::create_ticket(
@@ -249,6 +274,12 @@ std::int64_t Database::create_ticket(
     bind_text(db_, statement.get(), 5, category);
     check_result(db_, sqlite3_step(statement.get()));
     return sqlite3_last_insert_rowid(db_);
+}
+
+void Database::delete_ticket(std::int64_t ticket_id) {
+    Statement statement{db_, "DELETE FROM tickets WHERE id = ?"};
+    bind_int64(db_, statement.get(), 1, ticket_id);
+    check_result(db_, sqlite3_step(statement.get()));
 }
 
 std::optional<Ticket> Database::find_open_ticket_by_user(std::int64_t user_id) {
@@ -302,6 +333,15 @@ std::vector<Ticket> Database::list_open_tickets(std::size_t limit) {
     return tickets;
 }
 
+TicketCounts Database::ticket_counts() {
+    return TicketCounts{
+        .open = count_query(db_, "SELECT COUNT(*) FROM tickets WHERE status = 'open'"),
+        .closed = count_query(db_, "SELECT COUNT(*) FROM tickets WHERE status = 'closed'"),
+        .today = count_query(
+            db_, "SELECT COUNT(*) FROM tickets WHERE date(created_at) = date('now')"),
+    };
+}
+
 void Database::link_support_message(
     std::int64_t support_message_id,
     std::int64_t ticket_id) {
@@ -317,7 +357,7 @@ void Database::link_support_message(
 bool Database::close_ticket(std::int64_t ticket_id) {
     Statement statement{db_, R"sql(
         UPDATE tickets
-        SET status = 'closed', updated_at = CURRENT_TIMESTAMP
+        SET status = 'closed'
         WHERE id = ? AND status = 'open'
     )sql"};
     bind_int64(db_, statement.get(), 1, ticket_id);

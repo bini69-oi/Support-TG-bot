@@ -11,6 +11,8 @@
 
 **🇬🇧 English** | [🇷🇺 Русский](README-RU.md)
 
+<img src="docs/architecture.svg" alt="Support Telegram Bot architecture" width="820">
+
 </div>
 
 > [!CAUTION]
@@ -42,15 +44,20 @@ added to the same ticket until the user or operator closes it.
 ## Features
 
 - direct user-to-operator conversation without questionnaires;
+- inline topic/category picker that tags every new ticket;
 - text, photos, videos, documents, voice messages, and other Telegram content;
 - delivery to an operator's private chat, group, or specific forum topic;
 - user card with name, username, Telegram ID, language, and profile link;
-- **Reply** and **Close** buttons for operators;
+- **Reply** and **Close** buttons for operators, plus `/tickets`, `/stats`, and `/cancel`;
+- optional operator allow-list and per-user flood protection;
+- resilient Telegram client with automatic retry/backoff that honors `retry_after`;
+- at-least-once delivery: updates are only acknowledged after they are handled;
 - persistent ticket and reply state in SQLite;
 - HTTP(S), SOCKS4, and SOCKS5 proxy support;
 - interactive configuration menu;
+- container healthcheck and structured, timestamped logs;
 - Docker Compose and native C++20 builds;
-- automated CI checks and GitHub Releases.
+- unit tests (CTest), automated CI checks, and GitHub Releases.
 
 ## Installation
 
@@ -138,6 +145,8 @@ POLL_TIMEOUT_SECONDS=25
 | `TELEGRAM_PROXY` | No | Proxy used for all Telegram API requests |
 | `DATABASE_PATH` | No | SQLite database path |
 | `POLL_TIMEOUT_SECONDS` | No | Long polling timeout from `1` to `50` |
+| `OPERATOR_IDS` | No | Comma-separated operator IDs; empty trusts any chat member |
+| `USER_MIN_INTERVAL_SECONDS` | No | Anti-flood interval `0`–`60`; `0` disables it |
 
 ## Proxy
 
@@ -155,17 +164,23 @@ through the proxy. The legacy `TG_PROXY` variable is also supported.
 
 ### User
 
-- `/start` or `/help` — show the welcome message;
-- `/new` — start or continue communication with support;
+- `/start`, `/help`, or `/new` — show the welcome message and topic picker;
+- pick a topic button, then describe the issue (or just send a message);
 - `/close` — close the current ticket.
 
 ### Operator
 
 - `/start` or `/help` — show operator instructions;
 - `/tickets` — list up to 20 open tickets;
-- **Reply** — select a ticket for the next message;
+- `/stats` — open, closed, and today's ticket counts;
+- `/cancel` — drop a pending **Reply** that was started by mistake;
+- **Reply** — select a ticket for the next message (or just reply to its card);
 - **Close** — close a ticket;
 - `/close` as a reply — alternative way to close a ticket.
+
+An explicit reply to a ticket card always takes priority over a pending
+**Reply**, so answers never land on the wrong ticket. When `OPERATOR_IDS` is set,
+only those accounts may reply or close.
 
 ## Docker management
 
@@ -194,7 +209,10 @@ nlohmann-json.
 ```bash
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build --parallel
+ctest --test-dir build --output-on-failure
 ```
+
+Pass `-DSUPPORT_BOT_WERROR=ON` to treat warnings as errors (used in CI).
 
 <details>
 <summary>🛠 Troubleshooting</summary>
@@ -226,7 +244,8 @@ Support-Telegram-Bot/
 ├── .github/             CI, releases, and Issue templates
 ├── include/             C++ headers
 ├── src/                 C++ sources
-├── data/                persistent SQLite data
+├── tests/               CTest unit tests
+├── data/                persistent SQLite data (created at runtime)
 ├── Dockerfile
 ├── docker-compose.yml
 ├── setup.sh             interactive setup

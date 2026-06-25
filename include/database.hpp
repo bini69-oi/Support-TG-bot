@@ -20,6 +20,12 @@ struct Ticket {
     std::string created_at;
 };
 
+struct TicketCounts {
+    int open{};
+    int closed{};
+    int today{};
+};
+
 class Database {
 public:
     explicit Database(const std::string& path);
@@ -39,6 +45,7 @@ public:
         std::int64_t ticket_id);
     [[nodiscard]] std::optional<std::int64_t> take_pending_operator_reply(
         std::int64_t operator_user_id);
+    bool clear_pending_operator_reply(std::int64_t operator_user_id);
 
     [[nodiscard]] std::int64_t create_ticket(
         std::int64_t user_chat_id,
@@ -46,12 +53,14 @@ public:
         const std::string& username,
         const std::string& full_name,
         const std::string& category);
+    void delete_ticket(std::int64_t ticket_id);
 
     [[nodiscard]] std::optional<Ticket> find_open_ticket_by_user(std::int64_t user_id);
     [[nodiscard]] std::optional<Ticket> find_ticket(std::int64_t ticket_id);
     [[nodiscard]] std::optional<Ticket> find_ticket_by_support_message(
         std::int64_t support_message_id) const;
     [[nodiscard]] std::vector<Ticket> list_open_tickets(std::size_t limit);
+    [[nodiscard]] TicketCounts ticket_counts();
 
     void link_support_message(std::int64_t support_message_id, std::int64_t ticket_id);
     bool close_ticket(std::int64_t ticket_id);

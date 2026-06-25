@@ -1,13 +1,20 @@
 #include "telegram_client.hpp"
 
+#include <algorithm>
+#include <chrono>
 #include <memory>
 #include <stdexcept>
+#include <thread>
 #include <utility>
 
 #include <curl/curl.h>
 
 namespace support_bot {
 namespace {
+
+// Bounded in-call retry for transient Telegram failures (429/5xx/network).
+constexpr int kMaxAttempts = 4;
+constexpr int kMaxBackoffSeconds = 30;
 
 struct CurlDeleter {
     void operator()(CURL* curl) const {
@@ -25,6 +32,21 @@ std::size_t write_response(
     return bytes;
 }
 
+[[nodiscard]] bool is_retryable_status(long status) {
+    return status == 429 || status >= 500;
+}
+
+[[nodiscard]] int backoff_seconds(int attempt) {
+    const int seconds = 1 << (attempt - 1);
+    return std::min(seconds, kMaxBackoffSeconds);
+}
+
+void sleep_seconds(int seconds) {
+    if (seconds > 0) {
+        std::this_thread::sleep_for(std::chrono::seconds{seconds});
+    }
+}
+
 }  // namespace
 
 TelegramClient::TelegramClient(std::string bot_token, std::string proxy_url)
@@ -34,55 +56,100 @@ TelegramClient::TelegramClient(std::string bot_token, std::string proxy_url)
 nlohmann::json TelegramClient::call(
     const std::string& method,
     const nlohmann::json& payload) const {
-    std::unique_ptr<CURL, CurlDeleter> curl{curl_easy_init()};
-    if (!curl) {
-        throw std::runtime_error("Cannot initialize libcurl");
-    }
-
     const std::string body = payload.dump();
-    std::string response;
     const std::string url = api_url_ + method;
-    curl_slist* raw_headers = nullptr;
-    raw_headers = curl_slist_append(raw_headers, "Content-Type: application/json");
-    std::unique_ptr<curl_slist, decltype(&curl_slist_free_all)> headers{
-        raw_headers, &curl_slist_free_all};
 
-    curl_easy_setopt(curl.get(), CURLOPT_URL, url.c_str());
-    curl_easy_setopt(curl.get(), CURLOPT_HTTPHEADER, headers.get());
-    curl_easy_setopt(curl.get(), CURLOPT_POSTFIELDS, body.c_str());
-    curl_easy_setopt(curl.get(), CURLOPT_POSTFIELDSIZE, static_cast<long>(body.size()));
-    curl_easy_setopt(curl.get(), CURLOPT_WRITEFUNCTION, write_response);
-    curl_easy_setopt(curl.get(), CURLOPT_WRITEDATA, &response);
-    curl_easy_setopt(curl.get(), CURLOPT_USERAGENT, "support-bot/1.0");
-    curl_easy_setopt(curl.get(), CURLOPT_CONNECTTIMEOUT, 10L);
-    curl_easy_setopt(curl.get(), CURLOPT_TIMEOUT, 65L);
-    curl_easy_setopt(curl.get(), CURLOPT_NOSIGNAL, 1L);
-    if (!proxy_url_.empty()) {
-        curl_easy_setopt(curl.get(), CURLOPT_PROXY, proxy_url_.c_str());
+    for (int attempt = 1;; ++attempt) {
+        std::unique_ptr<CURL, CurlDeleter> curl{curl_easy_init()};
+        if (!curl) {
+            throw std::runtime_error("Cannot initialize libcurl");
+        }
+
+        std::string response;
+        curl_slist* raw_headers = nullptr;
+        raw_headers = curl_slist_append(raw_headers, "Content-Type: application/json");
+        std::unique_ptr<curl_slist, decltype(&curl_slist_free_all)> headers{
+            raw_headers, &curl_slist_free_all};
+
+        curl_easy_setopt(curl.get(), CURLOPT_URL, url.c_str());
+        curl_easy_setopt(curl.get(), CURLOPT_HTTPHEADER, headers.get());
+        curl_easy_setopt(curl.get(), CURLOPT_POSTFIELDS, body.c_str());
+        curl_easy_setopt(curl.get(), CURLOPT_POSTFIELDSIZE, static_cast<long>(body.size()));
+        curl_easy_setopt(curl.get(), CURLOPT_WRITEFUNCTION, write_response);
+        curl_easy_setopt(curl.get(), CURLOPT_WRITEDATA, &response);
+        curl_easy_setopt(curl.get(), CURLOPT_USERAGENT, "support-bot/1.2");
+        curl_easy_setopt(curl.get(), CURLOPT_CONNECTTIMEOUT, 10L);
+        curl_easy_setopt(curl.get(), CURLOPT_TIMEOUT, 65L);
+        curl_easy_setopt(curl.get(), CURLOPT_NOSIGNAL, 1L);
+        if (!proxy_url_.empty()) {
+            curl_easy_setopt(curl.get(), CURLOPT_PROXY, proxy_url_.c_str());
+        }
+
+        const auto result = curl_easy_perform(curl.get());
+        if (result != CURLE_OK) {
+            if (attempt < kMaxAttempts) {
+                sleep_seconds(backoff_seconds(attempt));
+                continue;
+            }
+            throw TelegramApiError(
+                std::string{"Telegram request failed: "} + curl_easy_strerror(result),
+                0,
+                0,
+                true);
+        }
+
+        long status_code = 0;
+        curl_easy_getinfo(curl.get(), CURLINFO_RESPONSE_CODE, &status_code);
+
+        nlohmann::json parsed;
+        bool parse_ok = true;
+        try {
+            parsed = nlohmann::json::parse(response);
+        } catch (const nlohmann::json::exception&) {
+            parse_ok = false;
+        }
+
+        if (!parse_ok) {
+            const bool retryable = is_retryable_status(status_code) || status_code == 0;
+            if (retryable && attempt < kMaxAttempts) {
+                sleep_seconds(backoff_seconds(attempt));
+                continue;
+            }
+            throw TelegramApiError(
+                "Telegram returned invalid JSON (HTTP " + std::to_string(status_code) + ")",
+                status_code,
+                0,
+                retryable);
+        }
+
+        if (status_code >= 200 && status_code < 300 && parsed.value("ok", false)) {
+            if (!parsed.contains("result")) {
+                return nlohmann::json::object();
+            }
+            return parsed.at("result");
+        }
+
+        int retry_after = 0;
+        if (parsed.contains("parameters") && parsed.at("parameters").is_object()) {
+            retry_after = parsed.at("parameters").value("retry_after", 0);
+        }
+        const std::string description = parsed.value("description", "unknown error");
+        const bool retryable = is_retryable_status(status_code);
+
+        if (retryable && attempt < kMaxAttempts) {
+            const int wait = retry_after > 0
+                                 ? std::min(retry_after, kMaxBackoffSeconds)
+                                 : backoff_seconds(attempt);
+            sleep_seconds(wait);
+            continue;
+        }
+
+        throw TelegramApiError(
+            "Telegram API error (HTTP " + std::to_string(status_code) + "): " + description,
+            status_code,
+            retry_after,
+            retryable);
     }
-
-    const auto result = curl_easy_perform(curl.get());
-    if (result != CURLE_OK) {
-        throw std::runtime_error(
-            std::string{"Telegram request failed: "} + curl_easy_strerror(result));
-    }
-
-    long status_code = 0;
-    curl_easy_getinfo(curl.get(), CURLINFO_RESPONSE_CODE, &status_code);
-
-    nlohmann::json parsed;
-    try {
-        parsed = nlohmann::json::parse(response);
-    } catch (const nlohmann::json::exception&) {
-        throw std::runtime_error(
-            "Telegram returned invalid JSON (HTTP " + std::to_string(status_code) + ")");
-    }
-
-    if (status_code < 200 || status_code >= 300 || !parsed.value("ok", false)) {
-        throw std::runtime_error(
-            "Telegram API error: " + parsed.value("description", "unknown error"));
-    }
-    return parsed.at("result");
 }
 
 nlohmann::json TelegramClient::get_updates(
@@ -112,7 +179,8 @@ nlohmann::json TelegramClient::send_message(
         payload["reply_markup"] = reply_markup;
     }
     if (reply_to_message_id != 0) {
-        payload["reply_parameters"] = {{"message_id", reply_to_message_id}};
+        payload["reply_parameters"] = {{"message_id", reply_to_message_id},
+                                       {"allow_sending_without_reply", true}};
     }
     if (message_thread_id != 0) {
         payload["message_thread_id"] = message_thread_id;
@@ -132,7 +200,8 @@ nlohmann::json TelegramClient::copy_message(
         {"message_id", message_id},
     };
     if (reply_to_message_id != 0) {
-        payload["reply_parameters"] = {{"message_id", reply_to_message_id}};
+        payload["reply_parameters"] = {{"message_id", reply_to_message_id},
+                                       {"allow_sending_without_reply", true}};
     }
     if (message_thread_id != 0) {
         payload["message_thread_id"] = message_thread_id;
@@ -148,6 +217,16 @@ void TelegramClient::answer_callback_query(
         payload["text"] = text;
     }
     static_cast<void>(call("answerCallbackQuery", payload));
+}
+
+void TelegramClient::set_my_commands(
+    const nlohmann::json& commands,
+    const nlohmann::json& scope) const {
+    nlohmann::json payload{{"commands", commands}};
+    if (!scope.is_null()) {
+        payload["scope"] = scope;
+    }
+    static_cast<void>(call("setMyCommands", payload));
 }
 
 }  // namespace support_bot

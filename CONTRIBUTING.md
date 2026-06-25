@@ -6,8 +6,9 @@
 
 ```bash
 bash -n setup.sh
-cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DSUPPORT_BOT_WERROR=ON
 cmake --build build --parallel
+ctest --test-dir build --output-on-failure
 ```
 
 ## Pull request

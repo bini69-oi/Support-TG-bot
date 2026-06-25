@@ -1,10 +1,10 @@
 #include "config.hpp"
+#include "log.hpp"
 #include "support_bot.hpp"
 
 #include <atomic>
 #include <csignal>
 #include <exception>
-#include <iostream>
 
 #include <curl/curl.h>
 
@@ -44,7 +44,7 @@ int main() {
         bot.run(stop_requested);
         return 0;
     } catch (const std::exception& error) {
-        std::cerr << "Fatal error: " << error.what() << '\n';
+        support_bot::log_error(std::string{"Fatal error: "} + error.what());
         return 1;
     }
 }

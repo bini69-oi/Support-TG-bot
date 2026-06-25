@@ -1,11 +1,30 @@
 #pragma once
 
 #include <cstdint>
+#include <stdexcept>
 #include <string>
+#include <utility>
 
 #include <nlohmann/json.hpp>
 
 namespace support_bot {
+
+// Raised when a Telegram Bot API call fails. `status` holds the HTTP status
+// code (0 for transport-level failures). `retry_after` mirrors the value
+// Telegram sends on HTTP 429. `retryable` marks transient failures (429, 5xx,
+// or network errors) that the caller may safely retry without side effects.
+class TelegramApiError : public std::runtime_error {
+public:
+    TelegramApiError(std::string message, long status, int retry_after, bool retryable)
+        : std::runtime_error{std::move(message)},
+          status{status},
+          retry_after{retry_after},
+          retryable{retryable} {}
+
+    long status;
+    int retry_after;
+    bool retryable;
+};
 
 class TelegramClient {
 public:
@@ -33,7 +52,12 @@ public:
         const std::string& callback_query_id,
         const std::string& text = {}) const;
 
+    void set_my_commands(
+        const nlohmann::json& commands,
+        const nlohmann::json& scope = nullptr) const;
+
 private:
+    // Contains the bot token in the URL path — must never be logged or exposed.
     std::string api_url_;
     std::string proxy_url_;
 

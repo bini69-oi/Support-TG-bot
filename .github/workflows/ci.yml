@@ -31,10 +31,21 @@ jobs:
         run: bash -n setup.sh
 
       - name: Configure
-        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DSUPPORT_BOT_WERROR=ON
 
       - name: Build
         run: cmake --build build --parallel
+
+      - name: Run unit tests
+        run: ctest --test-dir build --output-on-failure
+
+      - name: Smoke test (config validation without network)
+        run: |
+          if build/support_bot; then
+            echo "Expected non-zero exit without BOT_TOKEN" >&2
+            exit 1
+          fi
+          echo "Binary exits cleanly when configuration is missing."
 
       - name: Build Docker image
         run: docker build -t support-telegram-bot:${{ github.sha }} .

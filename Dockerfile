@@ -33,4 +33,9 @@ RUN useradd --system --uid 10001 --create-home bot \
 USER bot
 VOLUME ["/app/data"]
 
+# The bot rewrites /app/data/heartbeat after every successful poll cycle. If it
+# stops being refreshed the process is wedged and the container is unhealthy.
+HEALTHCHECK --interval=60s --timeout=5s --start-period=30s --retries=3 \
+    CMD test -n "$(find /app/data/heartbeat -mmin -3 2>/dev/null)" || exit 1
+
 ENTRYPOINT ["/usr/local/bin/support_bot"]

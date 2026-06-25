@@ -1,7 +1,6 @@
 #include "config.hpp"
 
 #include <cstdlib>
-#include <limits>
 #include <stdexcept>
 #include <string_view>
 
@@ -26,6 +25,67 @@ namespace {
     return proxy.empty() ? optional_env("TG_PROXY", "") : proxy;
 }
 
+[[nodiscard]] std::string trim(std::string_view value) {
+    const auto begin = value.find_first_not_of(" \t");
+    if (begin == std::string_view::npos) {
+        return {};
+    }
+    const auto end = value.find_last_not_of(" \t");
+    return std::string{value.substr(begin, end - begin + 1)};
+}
+
+[[nodiscard]] std::vector<std::int64_t> parse_operator_ids(const std::string& raw) {
+    std::vector<std::int64_t> ids;
+    std::size_t start = 0;
+    while (start <= raw.size()) {
+        const auto comma = raw.find(',', start);
+        const auto piece = raw.substr(
+            start, comma == std::string::npos ? std::string::npos : comma - start);
+        const std::string token = trim(piece);
+        if (!token.empty()) {
+            ids.push_back(parse_int64(token, "OPERATOR_IDS"));
+        }
+        if (comma == std::string::npos) {
+            break;
+        }
+        start = comma + 1;
+    }
+    return ids;
+}
+
+[[nodiscard]] int parse_user_interval(const std::string& value) {
+    const auto parsed = parse_int64(value, "USER_MIN_INTERVAL_SECONDS");
+    if (parsed < 0 || parsed > 60) {
+        throw std::runtime_error("USER_MIN_INTERVAL_SECONDS must be between 0 and 60");
+    }
+    return static_cast<int>(parsed);
+}
+
+}  // namespace
+
+std::int64_t parse_int64(const std::string& value, const char* name) {
+    try {
+        std::size_t parsed = 0;
+        const auto result = std::stoll(value, &parsed);
+        if (parsed != value.size()) {
+            throw std::runtime_error(std::string{"Invalid integer in "} + name);
+        }
+        return result;
+    } catch (const std::invalid_argument&) {
+        throw std::runtime_error(std::string{"Invalid integer in "} + name);
+    } catch (const std::out_of_range&) {
+        throw std::runtime_error(std::string{"Integer out of range in "} + name);
+    }
+}
+
+int parse_timeout(const std::string& value) {
+    const auto parsed = parse_int64(value, "POLL_TIMEOUT_SECONDS");
+    if (parsed < 1 || parsed > 50) {
+        throw std::runtime_error("POLL_TIMEOUT_SECONDS must be between 1 and 50");
+    }
+    return static_cast<int>(parsed);
+}
+
 void validate_proxy_url(const std::string& proxy) {
     if (proxy.empty()) {
         return;
@@ -45,25 +105,6 @@ void validate_proxy_url(const std::string& proxy) {
         "or socks5h scheme");
 }
 
-[[nodiscard]] std::int64_t parse_int64(const std::string& value, const char* name) {
-    std::size_t parsed = 0;
-    const auto result = std::stoll(value, &parsed);
-    if (parsed != value.size()) {
-        throw std::runtime_error(std::string{"Invalid integer in "} + name);
-    }
-    return result;
-}
-
-[[nodiscard]] int parse_timeout(const std::string& value) {
-    const auto parsed = parse_int64(value, "POLL_TIMEOUT_SECONDS");
-    if (parsed < 1 || parsed > 50) {
-        throw std::runtime_error("POLL_TIMEOUT_SECONDS must be between 1 and 50");
-    }
-    return static_cast<int>(parsed);
-}
-
-}  // namespace
-
 Config Config::from_environment() {
     Config config;
     config.bot_token = required_env("BOT_TOKEN");
@@ -78,6 +119,9 @@ Config Config::from_environment() {
     config.database_path = optional_env("DATABASE_PATH", config.database_path);
     config.poll_timeout_seconds =
         parse_timeout(optional_env("POLL_TIMEOUT_SECONDS", "25"));
+    config.operator_ids = parse_operator_ids(optional_env("OPERATOR_IDS", ""));
+    config.user_min_interval_seconds =
+        parse_user_interval(optional_env("USER_MIN_INTERVAL_SECONDS", "0"));
     return config;
 }
 

@@ -2,6 +2,9 @@ services:
   support-bot:
     build: .
     restart: unless-stopped
+    # Long polling can block up to ~25s; give the process room to flush SQLite
+    # and shut down cleanly before Docker escalates to SIGKILL.
+    stop_grace_period: 35s
     env_file:
       - .env
     volumes:

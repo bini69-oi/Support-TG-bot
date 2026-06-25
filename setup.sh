@@ -11,6 +11,8 @@ SUPPORT_TOPIC_ID="0"
 TELEGRAM_PROXY=""
 DATABASE_PATH="/app/data/support_bot.sqlite3"
 POLL_TIMEOUT_SECONDS="25"
+OPERATOR_IDS=""
+USER_MIN_INTERVAL_SECONDS="0"
 
 RED=$'\033[0;31m'
 GREEN=$'\033[0;32m'
@@ -62,6 +64,8 @@ load_config() {
                 ;;
             DATABASE_PATH) DATABASE_PATH="$value" ;;
             POLL_TIMEOUT_SECONDS) POLL_TIMEOUT_SECONDS="$value" ;;
+            OPERATOR_IDS) OPERATOR_IDS="$value" ;;
+            USER_MIN_INTERVAL_SECONDS) USER_MIN_INTERVAL_SECONDS="$value" ;;
         esac
     done < "$ENV_FILE"
 }
@@ -76,6 +80,7 @@ save_config() {
        ! validate_single_line "$SUPPORT_CHAT_ID" ||
        ! validate_single_line "$SUPPORT_TOPIC_ID" ||
        ! validate_single_line "$TELEGRAM_PROXY" ||
+       ! validate_single_line "$OPERATOR_IDS" ||
        ! validate_single_line "$DATABASE_PATH"; then
         error "Значения не должны содержать пробелы или переносы строк."
         return 1
@@ -92,6 +97,8 @@ save_config() {
         printf 'TELEGRAM_PROXY=%s\n' "$TELEGRAM_PROXY"
         printf 'DATABASE_PATH=%s\n' "$DATABASE_PATH"
         printf 'POLL_TIMEOUT_SECONDS=%s\n' "$POLL_TIMEOUT_SECONDS"
+        printf 'OPERATOR_IDS=%s\n' "$OPERATOR_IDS"
+        printf 'USER_MIN_INTERVAL_SECONDS=%s\n' "$USER_MIN_INTERVAL_SECONDS"
     } > "$temporary_file"
 
     mv "$temporary_file" "$ENV_FILE"
@@ -120,7 +127,17 @@ show_header() {
     printf '  Токен:       %s\n' "$(mask_secret "$BOT_TOKEN")"
     printf '  Поддержка:   %s\n' "$(route_description)"
     printf '  Прокси:      %s\n' "${TELEGRAM_PROXY:-не используется}"
+    printf '  Операторы:   %s\n' "${OPERATOR_IDS:-любой участник чата}"
+    printf '  Антифлуд:    %s\n' "$(antiflood_description)"
     printf '  Poll timeout: %s секунд\n\n' "$POLL_TIMEOUT_SECONDS"
+}
+
+antiflood_description() {
+    if [[ "$USER_MIN_INTERVAL_SECONDS" == "0" || -z "$USER_MIN_INTERVAL_SECONDS" ]]; then
+        printf 'выключен'
+    else
+        printf 'мин. интервал %s сек' "$USER_MIN_INTERVAL_SECONDS"
+    fi
 }
 
 configure_token() {
@@ -235,6 +252,36 @@ configure_timeout() {
         return
     fi
     POLL_TIMEOUT_SECONDS="$timeout"
+    save_config
+    pause
+}
+
+configure_operators() {
+    show_header
+    info "Список Telegram ID операторов через запятую (например 123,456)."
+    info "Пусто — отвечать может любой участник чата поддержки."
+    printf 'OPERATOR_IDS [%s]: ' "${OPERATOR_IDS:-пусто}"
+    read -r operators
+
+    if [[ -n "$operators" ]] &&
+       [[ ! "$operators" =~ ^[0-9]+(,[0-9]+)*$ ]]; then
+        error "Допустимы только числа, разделённые запятыми, без пробелов."
+        pause
+        return
+    fi
+    OPERATOR_IDS="$operators"
+
+    printf 'Минимальный интервал между сообщениями пользователя, сек (0–60) [%s]: ' \
+        "$USER_MIN_INTERVAL_SECONDS"
+    read -r interval
+    [[ -z "$interval" ]] && interval="$USER_MIN_INTERVAL_SECONDS"
+    if [[ ! "$interval" =~ ^[0-9]+$ ]] || (( interval < 0 || interval > 60 )); then
+        error "Допустимое значение: от 0 до 60."
+        pause
+        return
+    fi
+    USER_MIN_INTERVAL_SECONDS="$interval"
+
     save_config
     pause
 }
@@ -356,10 +403,11 @@ main_menu() {
         printf '  %s2.%s Настроить личку / группу / топик\n' "$GREEN" "$RESET"
         printf '  %s3.%s Настроить прокси Telegram\n' "$GREEN" "$RESET"
         printf '  %s4.%s Настроить polling timeout\n' "$GREEN" "$RESET"
-        printf '  %s5.%s Проверить Telegram и отправить тест\n' "$YELLOW" "$RESET"
-        printf '  %s6.%s Собрать и запустить бота\n' "$CYAN" "$RESET"
-        printf '  %s7.%s Посмотреть логи\n' "$CYAN" "$RESET"
-        printf '  %s8.%s Остановить бота\n' "$RED" "$RESET"
+        printf '  %s5.%s Операторы и антифлуд\n' "$GREEN" "$RESET"
+        printf '  %s6.%s Проверить Telegram и отправить тест\n' "$YELLOW" "$RESET"
+        printf '  %s7.%s Собрать и запустить бота\n' "$CYAN" "$RESET"
+        printf '  %s8.%s Посмотреть логи\n' "$CYAN" "$RESET"
+        printf '  %s9.%s Остановить бота\n' "$RED" "$RESET"
         printf '  %s0.%s Выход\n\n' "$RESET" "$RESET"
         printf 'Выберите действие: '
         read -r choice
@@ -369,13 +417,14 @@ main_menu() {
             2) configure_route ;;
             3) configure_proxy ;;
             4) configure_timeout ;;
-            5) test_telegram ;;
-            6) start_bot ;;
-            7) show_logs ;;
-            8) stop_bot ;;
+            5) configure_operators ;;
+            6) test_telegram ;;
+            7) start_bot ;;
+            8) show_logs ;;
+            9) stop_bot ;;
             0) exit 0 ;;
             *)
-                error "Выберите пункт от 0 до 8."
+                error "Выберите пункт от 0 до 9."
                 pause
                 ;;
         esac
