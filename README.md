@@ -13,8 +13,6 @@
 
 **🇬🇧 English** | [🇷🇺 Русский](README-RU.md)
 
-<img src="docs/architecture.svg" alt="Support Telegram Bot architecture" width="820">
-
 </div>
 
 > [!CAUTION]
