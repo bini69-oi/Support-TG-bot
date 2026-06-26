@@ -198,8 +198,11 @@ docker compose restart support-bot
 docker compose down
 ```
 
-SQLite data is stored in the local `data/` directory and survives container
-rebuilds.
+SQLite data lives in the `support_bot_data` Docker volume and survives container
+rebuilds. The container runs as a non-root user, so the named volume avoids any
+host-side permission setup. To keep the database in a local `./data` folder
+instead, switch the volume in `docker-compose.yml` to `- ./data:/app/data` and
+run `chown -R 10001:10001 data` first.
 
 ## Native build
 
@@ -235,6 +238,13 @@ Pass `-DSUPPORT_BOT_WERROR=ON` to treat warnings as errors (used in CI).
 
 The operator must open the bot and press `/start` at least once.
 
+### The bot crashes with `unable to open database file`
+
+The non-root container cannot write the database directory. Use the default
+named volume (`docker compose up -d` as shipped), or, if you bind-mount
+`./data`, run `chown -R 10001:10001 data` so user `10001` (the container's `bot`
+user) can create the file.
+
 </details>
 
 ## Project files
@@ -245,7 +255,7 @@ Support-Telegram-Bot/
 ├── include/             C++ headers
 ├── src/                 C++ sources
 ├── tests/               CTest unit tests
-├── data/                persistent SQLite data (created at runtime)
+├── docs/                diagrams and assets
 ├── Dockerfile
 ├── docker-compose.yml
 ├── setup.sh             interactive setup

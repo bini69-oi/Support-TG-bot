@@ -7,5 +7,12 @@ services:
     stop_grace_period: 35s
     env_file:
       - .env
+    # A named volume inherits the image's bot:bot ownership, so the non-root
+    # container can create the database with no host-side chmod/chown. To keep the
+    # data in a local ./data folder instead, replace the volume below with
+    # `- ./data:/app/data` and run `chown -R 10001:10001 data` on the host first.
     volumes:
-      - ./data:/app/data
+      - support_bot_data:/app/data
+
+volumes:
+  support_bot_data:
