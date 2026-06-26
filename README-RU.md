@@ -1,5 +1,7 @@
 <div align="center">
 
+<img src="docs/banner.png" alt="bini69-oi — Support Telegram Bot" width="820">
+
 # 🛟 Support Telegram Bot
 
 **Лёгкий Telegram-бот поддержки для прямого общения пользователей с операторами.**
