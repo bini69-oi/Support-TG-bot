@@ -15,11 +15,12 @@ namespace support_bot {
 // or network errors) that the caller may safely retry without side effects.
 class TelegramApiError : public std::runtime_error {
 public:
-    TelegramApiError(std::string message, long status, int retry_after, bool retryable)
+    TelegramApiError(std::string message, long http_status, int retry_after_seconds,
+                     bool is_retryable)
         : std::runtime_error{std::move(message)},
-          status{status},
-          retry_after{retry_after},
-          retryable{retryable} {}
+          status{http_status},
+          retry_after{retry_after_seconds},
+          retryable{is_retryable} {}
 
     long status;
     int retry_after;
